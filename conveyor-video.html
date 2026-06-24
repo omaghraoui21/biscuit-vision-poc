@@ -1,0 +1,105 @@
+<!doctype html>
+<!--
+  Convoyeur vidéo — POC Vision Biscuit
+  Usage : ouvrir cette page en plein écran (F), puis filmer l'écran avec un
+  téléphone positionné comme une caméra industrielle au-dessus du tapis.
+  Le flux vidéo simule la caméra IP ; le modèle YOLO local lit ce flux.
+  Changer de vidéo : ?v=<ID> ou menu overlay (H pour masquer/afficher).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Convoyeur vidéo — POC Vision Biscuit</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  #wrap {
+    position: fixed; inset: 0; overflow: hidden; background: #000;
+  }
+  #wrap iframe {
+    position: absolute; top: 50%; left: 50%;
+    width: 100vw; height: 56.25vw;
+    min-height: 100vh; min-width: 177.78vh;
+    border: 0; transform: translate(-50%, -50%);
+  }
+  #menu {
+    position: fixed; top: 14px; left: 14px; z-index: 10;
+    background: rgba(0,0,0,.6); color: #cfe; padding: 10px 12px;
+    border-radius: 8px; font: 13px/1.5 system-ui, sans-serif;
+    backdrop-filter: blur(3px); max-width: 260px;
+  }
+  #menu b { color: #fff; }
+  #menu .k { color: #9fb; }
+  #menu ul { list-style: none; margin: 8px 0 0; }
+  #menu li { margin: 4px 0; }
+  #menu a { color: #8fd; text-decoration: none; }
+  #menu a:hover, #menu a.active { color: #fff; text-decoration: underline; }
+  #menu.hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <iframe id="player" allow="autoplay; fullscreen" allowfullscreen></iframe>
+</div>
+<nav id="menu">
+  <div>📹 <b>Convoyeur vidéo</b></div>
+  <div><span class="k">F</span> plein écran · <span class="k">H</span> masquer</div>
+  <ul id="list"></ul>
+</nav>
+<script>
+const DEFAULT_ID = "uuN9yh_jKj4";
+const VIDEOS = [
+  { id: "uuN9yh_jKj4", label: "Crackers transport" },
+  { id: "E1pEUEtj6Ps", label: "Biscuits tapis" },
+  { id: "Vyu4HL4OVG0", label: "Chunker belt" },
+  { id: "Xix8Vut1eB0", label: "Ligne INO" },
+  { id: "jZHBwdobhJs", label: "Biscuit Factory" }
+];
+const qs = new URLSearchParams(location.search);
+let currentId = qs.get("v") || DEFAULT_ID;
+
+function embedUrl(id) {
+  const p = "autoplay=1&mute=1&loop=1&playlist=" + id +
+    "&controls=0&modestbranding=1&rel=0&playsinline=1";
+  return "https://www.youtube.com/embed/" + id + "?" + p;
+}
+
+function setVideo(id) {
+  currentId = id;
+  document.getElementById("player").src = embedUrl(id);
+  document.querySelectorAll("#list a").forEach(function (a) {
+    a.classList.toggle("active", a.dataset.id === id);
+  });
+}
+
+const list = document.getElementById("list");
+VIDEOS.forEach(function (v) {
+  const li = document.createElement("li");
+  const a = document.createElement("a");
+  a.href = "?v=" + v.id;
+  a.dataset.id = v.id;
+  a.textContent = v.label;
+  a.addEventListener("click", function (e) {
+    e.preventDefault();
+    history.replaceState(null, "", "?v=" + v.id);
+    setVideo(v.id);
+  });
+  li.appendChild(a);
+  list.appendChild(li);
+});
+
+setVideo(currentId);
+
+const menu = document.getElementById("menu");
+document.addEventListener("keydown", function (e) {
+  if (e.key === "h" || e.key === "H") menu.classList.toggle("hidden");
+  if (e.key === "f" || e.key === "F") {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) el.requestFullscreen();
+    else document.exitFullscreen();
+  }
+});
+</script>
+</body>
+</html>

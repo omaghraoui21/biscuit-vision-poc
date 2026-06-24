@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Convoyeur virtuel — POC Vision Biscuit</title>
+<style>
+  :root { --belt:#1b1f24; --belt2:#23282f; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; background:#000; overflow:hidden; font-family:system-ui,sans-serif; }
+  /* Tapis : bandes diagonales qui défilent pour donner le mouvement */
+  #belt {
+    position:fixed; inset:0;
+    background:
+      repeating-linear-gradient(90deg, var(--belt) 0 70px, var(--belt2) 70px 140px);
+    animation:roll 1.2s linear infinite;
+  }
+  @keyframes roll { from { background-position:0 0; } to { background-position:-140px 0; } }
+  /* Rails haut/bas */
+  #belt::before, #belt::after {
+    content:""; position:fixed; left:0; right:0; height:14px;
+    background:linear-gradient(#3a4150,#161a1f);
+  }
+  #belt::before { top:8%; } #belt::after { bottom:8%; }
+  #lane { position:fixed; inset:0; }
+  .item {
+    position:absolute; top:50%; transform:translate(-50%,-50%);
+    will-change:left; user-select:none; pointer-events:none;
+  }
+  .item img, .item canvas { display:block; border-radius:8px; }
+  #hud {
+    position:fixed; left:14px; top:14px; z-index:10;
+    background:rgba(0,0,0,.55); color:#cfe; padding:8px 12px; border-radius:8px;
+    font-size:13px; line-height:1.5; backdrop-filter:blur(3px);
+  }
+  #hud b { color:#fff; }
+  #hud .k { color:#9fb; }
+  #hud.hidden { display:none; }
+  #flash { position:fixed; inset:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="belt"></div>
+<div id="lane"></div>
+<div id="hud">
+  <div>🏭 <b>Convoyeur virtuel</b> — POC Vision Biscuit</div>
+  <div>Vitesse <b id="spd"></b> px/s · Espacement <b id="gap"></b>px · <span class="k">↑/↓</span> vitesse</div>
+  <div>Source <b id="src">…</b> · <span class="k">F</span> plein écran · <span class="k">H</span> masquer · <span class="k">R</span> recharger</div>
+  <div id="hint" style="color:#fc8"></div>
+</div>
+
+<script>
+const qs = new URLSearchParams(location.search);
+let speed = Number(qs.get("speed")) || 140;          // px/seconde
+const GAP = Number(qs.get("gap")) || 360;            // espacement entre biscuits
+const SIZE = Number(qs.get("size")) || 200;          // taille d'un biscuit (px)
+const CRACK_RATIO = Number(qs.get("cracked")) || 0.4; // proportion fissurés (synthèse)
+
+const lane = document.getElementById("lane");
+const hud = document.getElementById("hud");
+let images = [];        // URLs de vraies photos (si déposées)
+let useSynthetic = true;
+
+// ---- Biscuit de synthèse (fallback si aucune photo) : canvas ----
+function syntheticBiscuit(cracked) {
+  const c = document.createElement("canvas");
+  c.width = c.height = SIZE;
+  const x = c.getContext("2d"), r = SIZE/2 - 8, cx = SIZE/2;
+  // corps
+  const g = x.createRadialGradient(cx-20, cx-20, 10, cx, cx, r);
+  g.addColorStop(0, "#e8b873"); g.addColorStop(1, "#c8893f");
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cx, r, 0, 7); x.fill();
+  x.strokeStyle = "#9a6326"; x.lineWidth = 4; x.stroke();
+  // trous de biscuit
+  x.fillStyle = "#7c4e1e";
+  for (let i=0;i<10;i++){ const a=i/10*6.28, rr=r*0.55;
+    x.beginPath(); x.arc(cx+Math.cos(a)*rr*Math.random(), cx+Math.sin(a)*rr*Math.random(), 4,0,7); x.fill(); }
+  if (cracked) { // fissure : ligne brisée sombre
+    x.strokeStyle = "#2b1a0c"; x.lineWidth = 6; x.lineJoin="round";
+    x.beginPath(); let px=cx-r*0.7, py=cx-r*0.5; x.moveTo(px,py);
+    for (let i=0;i<5;i++){ px += r*0.3; py += (Math.random()-0.5)*r*0.6; x.lineTo(px,py); }
+    x.stroke();
+  }
+  return c;
+}
+
+function makeContent() {
+  if (!useSynthetic && images.length) {
+    const img = document.createElement("img");
+    img.src = images[Math.floor(Math.random()*images.length)];
+    img.style.width = SIZE+"px"; img.style.height = SIZE+"px"; img.style.objectFit="cover";
+    return img;
+  }
+  return syntheticBiscuit(Math.random() < CRACK_RATIO);
+}
+
+// ---- Items recyclés (flux continu) ----
+let items = [];
+function buildItems() {
+  lane.innerHTML = ""; items = [];
+  const W = window.innerWidth;
+  const n = Math.ceil(W / GAP) + 2;
+  for (let i=0;i<n;i++){
+    const el = document.createElement("div"); el.className="item";
+    el.appendChild(makeContent());
+    el.style.left = (i*GAP) + "px";
+    lane.appendChild(el); items.push(el);
+  }
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = (now - last)/1000; last = now;
+  const W = window.innerWidth;
+  for (const el of items) {
+    let x = parseFloat(el.style.left) - speed*dt;
+    if (x < -SIZE) { // sorti à gauche -> renvoyé à droite avec nouveau biscuit
+      const maxX = Math.max(...items.map(e=>parseFloat(e.style.left)));
+      x = maxX + GAP;
+      el.replaceChildren(makeContent());
+    }
+    el.style.left = x + "px";
+  }
+  document.getElementById("spd").textContent = Math.round(speed);
+  requestAnimationFrame(tick);
+}
+
+// ---- Chargement des vraies photos ----
+async function loadImages() {
+  try {
+    const r = await fetch("/api/biscuits", {cache:"no-store"});
+    images = await r.json();
+  } catch(e) { images = []; }
+  useSynthetic = images.length === 0;
+  document.getElementById("src").textContent =
+    useSynthetic ? "synthèse (déposez des photos dans assets/biscuits/)" : (images.length + " photos réelles");
+  document.getElementById("hint").textContent = useSynthetic
+    ? "⚠ Mode synthèse : le modèle YOLO réel ne détectera PAS des dessins — déposez de vraies photos de crackers pour la détection."
+    : "✅ Photos réelles : prêtes pour la détection YOLO.";
+  buildItems();
+}
+
+document.getElementById("gap").textContent = GAP;
+addEventListener("resize", buildItems);
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowUp")   speed = Math.min(800, speed+20);
+  if (e.key === "ArrowDown") speed = Math.max(20, speed-20);
+  if (e.key.toLowerCase() === "h") hud.classList.toggle("hidden");
+  if (e.key.toLowerCase() === "f") (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+  if (e.key.toLowerCase() === "r") loadImages();
+});
+addEventListener("click", () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); });
+
+loadImages();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

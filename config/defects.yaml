@@ -1,0 +1,38 @@
+# Classes de défauts biscuit — alignées avec la simulation HTML
+version: "1.0"
+product: biscuit_ligne_1
+
+# Remap aligné sur le modèle cloud-trained "cookie-defect-detection-1" (2 classes).
+# ponytail: classes calées sur les noms RÉELS embarqués dans best.onnx
+#   {0: 'Normal cracker', 1: 'cracked'}. NE PAS renuméroter sans ré-entraîner.
+# Extensible : ré-entraîner sur un dataset 6 défauts puis restaurer le schéma complet.
+classes:
+  - id: normal
+    label: "Conforme"
+    yolo_class: 0
+    severity: none
+    reject: false          # biscuit bon — ne JAMAIS rejeter
+    confidence_min: 0.50
+
+  - id: cracked
+    label: "Fissuré"
+    yolo_class: 1
+    severity: high
+    reject: true
+    confidence_min: 0.50
+
+pipeline:
+  default_threshold: 0.72
+  max_latency_ms: 200
+  reject_arm_url: "http://127.0.0.1:8765/reject"
+  events_csv: "data/events.csv"
+
+camera:
+  # Priorité : téléphone en caméra IP (DroidCam / IP Webcam / MJPEG / RTSP)
+  # Remplacez l'IP par celle affichée dans l'app sur votre téléphone.
+  source: "http://192.168.1.48:4747/video"  # DroidCam réel (tel)
+  # Fallback webcam locale : source: 0
+  # GoPro secondaire (URL flux) : rtsp://192.168.1.50:8554/live
+  fps_target: 30
+  width: 1280
+  height: 720

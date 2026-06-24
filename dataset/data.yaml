@@ -1,0 +1,12 @@
+# Schéma YOLO — classes alignées sur config/defects.yaml
+# roboflow_universe: https://universe.roboflow.com/nishith-d6cfv/cookie-defect-detection
+# (dataset public biscuit/cookie — remapper les noms Roboflow vers burn/crack/shape/size/color si besoin)
+
+path: .
+train: images/train
+val: images/val
+
+nc: 2
+names:
+  0: Normal cracker
+  1: cracked

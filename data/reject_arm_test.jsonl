@@ -1,0 +1,1 @@
+{"ts": "2026-06-24T19:48:12Z", "event": "reject", "biscuit_id": "B000001", "defect": "burn", "confidence": 0.85, "actuator_latency_ms": 12.06, "reject_count": 1, "payload": {"biscuit_id": "B000001", "defect": "burn", "confidence": 0.85}}

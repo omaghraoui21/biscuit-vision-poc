@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POC Vision Industrielle — Biscuits</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --surface2: #243044;
+      --border: #2d3f56;
+      --text: #e8edf4;
+      --muted: #8b9cb3;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --reject: #ef4444;
+      --defect: #a855f7;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    header {
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      background: var(--surface);
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    header p {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+    }
+
+    .status-pill.running { border-color: var(--ok); color: var(--ok); }
+    .status-pill.stopped { border-color: var(--reject); color: var(--reject); }
+    .status-pill.model-trained { border-color: var(--accent); color: var(--accent); }
+    .status-pill.model-sim { border-color: var(--muted); color: var(--muted); }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .running .dot { animation: pulse 1.2s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: 280px 1fr 300px;
+      gap: 1rem;
+      padding: 1rem 1.5rem;
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    .panel h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+    }
+
+    .controls label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 0.25rem;
+    }
+
+    .controls input[type="range"] {
+      width: 100%;
+      margin-bottom: 0.75rem;
+    }
+
+    .controls .value {
+      float: right;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+    }
+
+    button {
+      flex: 1;
+      min-width: 100px;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover { background: #2d3f56; }
+    button.primary { background: var(--accent); border-color: var(--accent); }
+    button.primary:hover { background: #2563eb; }
+    button.danger { border-color: var(--reject); color: var(--reject); }
+
+    .viewport-wrap {
+      position: relative;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 8px;
+      background: #0a0e14;
+      border: 1px solid var(--border);
+    }
+
+    .overlay-badge {
+      position: absolute;
+      top: 0.75rem;
+      left: 0.75rem;
+      font-size: 0.7rem;
+      padding: 0.25rem 0.5rem;
+      background: rgba(0,0,0,0.65);
+      border-radius: 4px;
+      color: var(--muted);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+    }
+
+    .kpi {
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+    }
+
+    .kpi .label {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .kpi .num {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-top: 0.15rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi.ok .num { color: var(--ok); }
+    .kpi.warn .num { color: var(--warn); }
+    .kpi.bad .num { color: var(--reject); }
+
+    .target-kpis { font-size: 0.72rem; margin-top: 0.25rem; }
+    .target-kpis > div { margin: 0.1rem 0; }
+    .target-kpis .ok { color: var(--ok); font-weight: 600; }
+    .target-kpis .bad { color: var(--reject); font-weight: 600; }
+    .target-kpis small { color: var(--muted); font-size: 0.65rem; }
+    .target-kpis table { width: 100%; border-collapse: collapse; font-size: 0.62rem; margin-top: 0.25rem; }
+    .target-kpis th, .target-kpis td { border: 1px solid var(--border); padding: 1px 2px; text-align: center; }
+    .target-kpis th { background: var(--surface2); color: var(--muted); font-weight: 500; }
+
+    .log {
+      margin-top: 1rem;
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 0.75rem;
+      font-family: ui-monospace, monospace;
+    }
+
+    .log-entry {
+      padding: 0.35rem 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .log-entry .ts { color: var(--muted); flex-shrink: 0; }
+    .log-entry.ok { color: var(--ok); }
+    .log-entry.reject { color: var(--reject); }
+    .log-entry.defect { color: var(--defect); }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 0.35rem;
+      vertical-align: middle;
+    }
+
+    .legend .l-ok::before { background: var(--ok); }
+    .legend .l-defect::before { background: var(--defect); }
+    .legend .l-reject::before { background: var(--reject); }
+    .legend .l-zone::before { background: rgba(59,130,246,0.5); border: 1px solid var(--accent); }
+
+    footer {
+      text-align: center;
+      padding: 1rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .edge-section {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 0 1.5rem 1rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    @media (max-width: 900px) {
+      .edge-section { grid-template-columns: 1fr; }
+    }
+
+    .edge-status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+    }
+
+    .edge-status {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.75rem;
+    }
+
+    .edge-status .label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .edge-status .val {
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-top: 0.2rem;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .edge-status .val.online { color: var(--ok); }
+    .edge-status .val.offline { color: var(--muted); }
+    .edge-status .val.warn { color: var(--warn); }
+
+    .latency-bar {
+      margin-top: 0.75rem;
+      height: 6px;
+      background: var(--bg);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .latency-fill {
+      height: 100%;
+      background: var(--ok);
+      border-radius: 3px;
+      transition: width 0.3s, background 0.3s;
+    }
+
+    .latency-fill.over { background: var(--reject); }
+
+    .arch-diagram {
+      font-family: ui-monospace, monospace;
+      font-size: 0.68rem;
+      line-height: 1.45;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    .arch-diagram .hl { color: var(--accent); }
+    .arch-diagram .ok { color: var(--ok); }
+    .arch-diagram .warn { color: var(--warn); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>POC Vision Industrielle — Ligne Biscuits</h1>
+      <p>Simulation temps réel · Caméra téléphone IP · YOLO edge · Bras de rejet</p>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center">
+      <div id="modelPill" class="status-pill model-sim" title="Présence de models/best.onnx">
+        <span class="dot"></span>
+        <span id="modelText">Modèle : simulation</span>
+      </div>
+      <div id="statusPill" class="status-pill stopped">
+        <span class="dot"></span>
+        <span id="statusText">ARRÊTÉ</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <aside class="panel controls">
+      <h2>Paramètres ligne</h2>
+
+      <label>Vitesse convoyeur <span class="value" id="speedVal">60</span> pcs/min</label>
+      <input type="range" id="speed" min="10" max="120" value="60">
+
+      <label>Taux défauts simulés <span class="value" id="defectVal">8</span> %</label>
+      <input type="range" id="defectRate" min="0" max="30" value="8">
+
+      <label>Seuil confiance vision <span class="value" id="confVal">72</span> %</label>
+      <input type="range" id="confidence" min="50" max="95" value="72">
+
+      <div class="btn-row">
+        <button id="btnStart" class="primary">Démarrer</button>
+        <button id="btnStop" class="danger">Arrêter</button>
+      </div>
+      <div class="btn-row">
+        <button id="btnReset">Réinitialiser</button>
+        <button id="btnExport">Export CSV</button>
+      </div>
+
+      <div class="legend">
+        <span class="l-ok">Conforme</span>
+        <span class="l-defect">Défaut détecté</span>
+        <span class="l-reject">Rejeté</span>
+        <span class="l-zone">Zone inspection</span>
+      </div>
+    </aside>
+
+    <section class="panel viewport-wrap">
+      <h2>Vue caméra & convoyeur</h2>
+      <canvas id="canvas" width="720" height="360"></canvas>
+      <div class="overlay-badge">Caméra simulée · 30 fps cible</div>
+    </section>
+
+    <aside class="panel">
+      <h2>KPIs temps réel</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="label">Total inspecté</div>
+          <div class="num" id="kpiTotal">0</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Conformes</div>
+          <div class="num" id="kpiOk">0</div>
+        </div>
+        <div class="kpi bad">
+          <div class="label">Rejetés</div>
+          <div class="num" id="kpiReject">0</div>
+        </div>
+        <div class="kpi warn">
+          <div class="label">Taux rejet</div>
+          <div class="num" id="kpiRejectRate">0%</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Débit actuel</div>
+          <div class="num" id="kpiThroughput">0</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Rendement</div>
+          <div class="num" id="kpiYield">100%</div>
+        </div>
+      </div>
+
+      <h2 style="margin-top:1rem">KPIs vs Cibles</h2>
+      <div class="target-kpis">
+        <div>Détection: <span id="kpiTargetDetection">—</span> <small>&gt;95%</small></div>
+        <div>Faux positifs: <span id="kpiTargetFauxPos">—</span> <small>&lt;2%</small></div>
+        <div>Latence moy: <span id="kpiTargetLatAvg">—</span> <small>&lt;200ms</small></div>
+        <div>Latence p95: <span id="kpiTargetLatP95">—</span> <small>&lt;200ms</small></div>
+        <div>Réduction NC: <span id="kpiTargetReduc">—</span> <small>&gt;80%</small></div>
+        <table>
+          <thead><tr><th>t</th><th>det</th><th>fp</th><th>avg</th><th>p95</th><th>red</th></tr></thead>
+          <tbody id="miniHistBody"></tbody>
+        </table>
+      </div>
+
+      <h2 style="margin-top:1rem">Journal événements</h2>
+      <div class="log" id="log"></div>
+    </aside>
+  </main>
+
+  <section class="edge-section">
+    <div class="panel">
+      <h2>Pipeline edge (optionnel)</h2>
+      <div class="edge-status-grid">
+        <div class="edge-status">
+          <div class="label">Caméra téléphone</div>
+          <div class="val offline" id="stCamera"><span class="dot"></span><span id="stCameraText">SIMULÉE</span></div>
+        </div>
+        <div class="edge-status">
+          <div class="label">YOLO edge</div>
+          <div class="val offline" id="stYolo"><span class="dot"></span><span id="stYoloText">INACTIF</span></div>
+        </div>
+        <div class="edge-status">
+          <div class="label">Modèle vision</div>
+          <div class="val offline" id="stModel"><span class="dot"></span><span id="stModelText">SIMULATION</span></div>
+        </div>
+        <div class="edge-status">
+          <div class="label">Bras de rejet</div>
+          <div class="val offline" id="stArm"><span class="dot"></span><span id="stArmText">HORS LIGNE</span></div>
+        </div>
+        <div class="edge-status">
+          <div class="label">Latence pipeline</div>
+          <div class="val" id="stLatency"><span id="stLatencyText">— ms</span></div>
+        </div>
+      </div>
+      <div class="latency-bar"><div class="latency-fill" id="latencyFill" style="width:0%"></div></div>
+      <p style="margin-top:0.6rem;font-size:0.72rem;color:var(--muted)">
+        Budget cible &lt; 200 ms · Bras mock : <code style="color:var(--text)">python3 scripts/reject_arm_mock.py</code>
+      </p>
+    </div>
+
+    <div class="panel">
+      <h2>Architecture cible</h2>
+      <div class="arch-diagram" id="archDiagram">Chargement…</div>
+    </div>
+  </section>
+
+  <footer>POC démonstration HTML autonome · Pipeline téléphone/YOLO optionnel (scripts/)</footer>
+
+  <script>
+    const DEFECT_TYPES = [
+      { id: "burn", label: "Brûlure", color: "#78350f" },
+      { id: "crack", label: "Fissure", color: "#57534e" },
+      { id: "shape", label: "Forme irrégulière", color: "#7c3aed" },
+      { id: "size", label: "Hors calibre", color: "#b45309" },
+      { id: "color", label: "Coloration", color: "#ca8a04" },
+      { id: "packaging", label: "Emballage", color: "#0e7490" }
+    ];
+
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const INSPECT_X = W * 0.55;
+    const INSPECT_W = 90;
+    const REJECT_X = W * 0.78;
+    const BELT_Y = H * 0.55;
+    const BELT_H = 70;
+
+    let running = false;
+    let lastFrame = 0;
+    let spawnAccumulator = 0;
+    let biscuits = [];
+    let nextId = 1;
+
+    const stats = {
+      total: 0,
+      ok: 0,
+      rejected: 0,
+      defectsPresent: 0,
+      truePos: 0,
+      falsePos: 0,
+      latencies: [],
+      history: []
+    };
+    let targetHist = [];
+
+    const EDGE = {
+      armUrl: "http://127.0.0.1:8765/health",
+      modelUrl: "/models/best.onnx",
+      latencyMs: 0,
+      armOnline: false,
+      cameraMode: "simulated",
+      yoloMode: "simulated",
+      modelMode: "simulation"
+    };
+
+    const ui = {
+      speed: document.getElementById("speed"),
+      defectRate: document.getElementById("defectRate"),
+      confidence: document.getElementById("confidence"),
+      speedVal: document.getElementById("speedVal"),
+      defectVal: document.getElementById("defectVal"),
+      confVal: document.getElementById("confVal"),
+      statusPill: document.getElementById("statusPill"),
+      statusText: document.getElementById("statusText"),
+      log: document.getElementById("log"),
+      kpiTotal: document.getElementById("kpiTotal"),
+      kpiOk: document.getElementById("kpiOk"),
+      kpiReject: document.getElementById("kpiReject"),
+      kpiRejectRate: document.getElementById("kpiRejectRate"),
+      kpiThroughput: document.getElementById("kpiThroughput"),
+      kpiYield: document.getElementById("kpiYield")
+    };
+
+    function rand(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    function pickDefect() {
+      return DEFECT_TYPES[Math.floor(Math.random() * DEFECT_TYPES.length)];
+    }
+
+    function createBiscuit() {
+      const hasDefect = Math.random() * 100 < Number(ui.defectRate.value);
+      const defect = hasDefect ? pickDefect() : null;
+      const confThreshold = Number(ui.confidence.value) / 100;
+      const visionScore = defect
+        ? rand(0.45, 0.98)
+        : rand(0.75, 0.99);
+
+      return {
+        id: nextId++,
+        x: -50,
+        y: BELT_Y + rand(-8, 8),
+        w: 44,
+        h: 28,
+        defect,
+        visionScore,
+        confThreshold,
+        inspected: false,
+        rejected: false,
+        passed: false,
+        rejectAnim: 0,
+        fp: false
+      };
+    }
+
+    function spawnRatePerSec() {
+      return Number(ui.speed.value) / 60;
+    }
+
+    function beltSpeedPx() {
+      return Number(ui.speed.value) * 0.9;
+    }
+
+    function addLog(type, message) {
+      const entry = document.createElement("div");
+      entry.className = `log-entry ${type}`;
+      const ts = new Date().toLocaleTimeString("fr-FR");
+      entry.innerHTML = `<span class="ts">${ts}</span><span>${message}</span>`;
+      ui.log.prepend(entry);
+      while (ui.log.children.length > 80) {
+        ui.log.removeChild(ui.log.lastChild);
+      }
+    }
+
+    function recordEvent(biscuit, decision, reason) {
+      const row = {
+        id: biscuit.id,
+        timestamp: new Date().toISOString(),
+        defectType: biscuit.defect ? biscuit.defect.label : "Aucun",
+        visionScore: biscuit.visionScore.toFixed(3),
+        threshold: biscuit.confThreshold.toFixed(2),
+        decision,
+        reason
+      };
+      stats.history.push(row);
+
+      const simLatency = Math.round(40 + Math.random() * 90 + (decision === "REJET" ? 25 : 0));
+      EDGE.latencyMs = simLatency;
+      stats.latencies.push(simLatency);
+      if (stats.latencies.length > 200) stats.latencies.shift();
+      updateEdgeStatus();
+
+      if (decision === "REJET") {
+        stats.rejected++;
+        if (biscuit.defect) {
+          stats.truePos = (stats.truePos || 0) + 1;
+        } else if (biscuit.fp) {
+          stats.falsePos = (stats.falsePos || 0) + 1;
+        }
+        addLog("reject", `#${biscuit.id} REJET — ${reason}`);
+        if (EDGE.armOnline) triggerArmReject(biscuit, reason);
+      } else {
+        stats.ok++;
+        addLog("ok", `#${biscuit.id} OK — conforme`);
+      }
+      stats.total++;
+      if (biscuit.defect) {
+        stats.defectsPresent = (stats.defectsPresent || 0) + 1;
+      }
+      updateKPIs();
+    }
+
+    function setEdgeEl(id, online, text) {
+      const el = document.getElementById(id);
+      const txt = document.getElementById(id + "Text");
+      el.className = "val " + (online ? "online" : online === false ? "offline" : "warn");
+      txt.textContent = text;
+    }
+
+    function updateModelBadge() {
+      const trained = EDGE.modelMode === "cloud-trained";
+      const pill = document.getElementById("modelPill");
+      const txt = document.getElementById("modelText");
+      pill.className = "status-pill " + (trained ? "model-trained" : "model-sim");
+      txt.textContent = trained ? "Modèle : cloud-trained (best.onnx)" : "Modèle : simulation";
+      setEdgeEl("stModel", trained, trained ? "CLOUD-TRAINED" : "SIMULATION");
+    }
+
+    function updateEdgeStatus() {
+      setEdgeEl("stCamera", EDGE.cameraMode === "live", EDGE.cameraMode === "live" ? "IP EN LIGNE" : "SIMULÉE");
+      setEdgeEl("stYolo", EDGE.yoloMode === "live", EDGE.yoloMode === "live" ? "ACTIF" : "SIMULÉ");
+      setEdgeEl("stArm", EDGE.armOnline, EDGE.armOnline ? "EN LIGNE" : "HORS LIGNE");
+      updateModelBadge();
+
+      const lat = EDGE.latencyMs;
+      document.getElementById("stLatencyText").textContent = lat ? lat + " ms" : "— ms";
+      const pct = Math.min(100, (lat / 200) * 100);
+      const fill = document.getElementById("latencyFill");
+      fill.style.width = pct + "%";
+      fill.className = "latency-fill" + (lat > 200 ? " over" : "");
+
+      const armLine = EDGE.armOnline
+        ? '<span class="ok">EN LIGNE</span> (mock :8765)'
+        : '<span class="warn">HORS LIGNE</span> (simulation seule)';
+      document.getElementById("archDiagram").innerHTML =
+`<span class="hl">Roboflow</span> Universe → <span class="hl">Colab T4</span> (GPU cloud)
+    │  train_yolo_colab.ipynb → best.onnx
+    ▼
+<span class="hl">Téléphone</span> (MJPEG/RTSP)
+    │  IP Webcam / DroidCam
+    ▼
+<span class="hl">Edge PC</span> — yolo_phone_poc.py (CPU)
+    │  ${EDGE.modelMode === "cloud-trained" ? "ONNX best.onnx" : "simulation / YOLO optionnel"}
+    │  décision + CSV
+    ▼
+<span class="hl">Bras rejet</span> — POST /reject  ${armLine}
+    │
+    ▼
+<span class="hl">BI</span> — events.csv / JSONL
+─────────────────────────
+<span class="hl">index.html</span> — simulation convoyeur (ce dashboard)
+Budget latence : <span class="${lat > 200 ? "warn" : "ok"}">&lt; 200 ms</span>`;
+    }
+
+    async function pollModelStatus() {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 800);
+        const res = await fetch(EDGE.modelUrl, { method: "HEAD", signal: ctrl.signal });
+        clearTimeout(t);
+        EDGE.modelMode = res.ok ? "cloud-trained" : "simulation";
+      } catch {
+        EDGE.modelMode = "simulation";
+      }
+      updateEdgeStatus();
+    }
+
+    async function pollArmHealth() {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 800);
+        const res = await fetch(EDGE.armUrl, { signal: ctrl.signal });
+        clearTimeout(t);
+        if (res.ok) {
+          EDGE.armOnline = true;
+          EDGE.yoloMode = "live";
+        }
+      } catch {
+        EDGE.armOnline = false;
+      }
+      updateEdgeStatus();
+    }
+
+    function triggerArmReject(biscuit, reason) {
+      const payload = {
+        biscuit_id: biscuit.id,
+        defect: biscuit.defect ? biscuit.defect.id : "unknown",
+        confidence: biscuit.visionScore
+      };
+      fetch("http://127.0.0.1:8765/reject", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    }
+
+    function updateKPIs() {
+      ui.kpiTotal.textContent = stats.total;
+      ui.kpiOk.textContent = stats.ok;
+      ui.kpiReject.textContent = stats.rejected;
+      const rejectRate = stats.total ? (stats.rejected / stats.total * 100) : 0;
+      const yieldPct = stats.total ? (stats.ok / stats.total * 100) : 100;
+      ui.kpiRejectRate.textContent = rejectRate.toFixed(1) + "%";
+      ui.kpiYield.textContent = yieldPct.toFixed(1) + "%";
+      ui.kpiThroughput.textContent = running ? ui.speed.value + "/min" : "0/min";
+      updateTargetKPIs();
+    }
+
+    function setTargetVal(id, val, tgt, unit, higherBetter) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const v = (val || 0).toFixed(1);
+      el.textContent = v + unit;
+      const good = higherBetter ? (val >= tgt) : (val <= tgt);
+      el.className = good ? 'ok' : 'bad';
+    }
+
+    function updateMiniHistory(det, fpr, avg, p95, red) {
+      targetHist.push({
+        t: new Date().toLocaleTimeString("fr-FR", {hour:'2-digit',minute:'2-digit',second:'2-digit'}),
+        d: det.toFixed(0),
+        f: fpr.toFixed(1),
+        a: Math.round(avg),
+        p: Math.round(p95),
+        r: red.toFixed(0)
+      });
+      if (targetHist.length > 8) targetHist.shift();
+      const tb = document.getElementById('miniHistBody');
+      if (!tb) return;
+      tb.innerHTML = targetHist.map(h =>
+        `<tr><td>${h.t}</td><td>${h.d}</td><td>${h.f}</td><td>${h.a}</td><td>${h.p}</td><td>${h.r}</td></tr>`
+      ).join('');
+    }
+
+    function updateTargetKPIs() {
+      const dp = stats.defectsPresent || 0;
+      const tp = stats.truePos || 0;
+      const fp = stats.falsePos || 0;
+      const tot = stats.total || 0;
+      const nonDef = tot - dp;
+      const det = dp > 0 ? (tp / dp * 100) : 0;
+      const fpr = (nonDef > 0) ? (fp / nonDef * 100) : 0;
+      let avgL = 0, p95L = 0;
+      if (stats.latencies && stats.latencies.length > 0) {
+        const s = [...stats.latencies].sort((x,y)=>x-y);
+        avgL = s.reduce((a,b)=>a+b,0) / s.length;
+        const i = Math.max(0, Math.floor(0.95 * (s.length - 1)));
+        p95L = s[i];
+      }
+      const red = dp > 0 ? (tp / dp * 100) : 0;
+      setTargetVal('kpiTargetDetection', det, 95, '%', true);
+      setTargetVal('kpiTargetFauxPos', fpr, 2, '%', false);
+      setTargetVal('kpiTargetLatAvg', avgL, 200, 'ms', false);
+      setTargetVal('kpiTargetLatP95', p95L, 200, 'ms', false);
+      setTargetVal('kpiTargetReduc', red, 80, '%', true);
+      updateMiniHistory(det, fpr, avgL, p95L, red);
+    }
+
+    function inspectBiscuit(b) {
+      if (b.inspected) return;
+      const inZone = b.x + b.w > INSPECT_X && b.x < INSPECT_X + INSPECT_W;
+      if (!inZone) return;
+
+      b.inspected = true;
+      const isDefective = !!b.defect;
+      const detected = isDefective && b.visionScore >= b.confThreshold;
+
+      let willReject = detected;
+      if (!isDefective && Math.random() < 0.015) {
+        // inject realistic FP ~1.5% to move FP KPI (target <2%)
+        willReject = true;
+        b.fp = true;
+      }
+
+      if (willReject) {
+        b.rejected = true;
+        const reason = isDefective
+          ? `${b.defect.label} (conf. ${(b.visionScore * 100).toFixed(0)}%)`
+          : `Faux positif (conf. ${(b.visionScore * 100).toFixed(0)}%)`;
+        recordEvent(b, "REJET", reason);
+      } else if (isDefective && !detected) {
+        b.passed = true;
+        recordEvent(b, "OK", "Faux négatif — défaut non détecté");
+        addLog("defect", `#${b.id} ALERTE — défaut passé (${b.defect.label})`);
+      } else {
+        b.passed = true;
+        recordEvent(b, "OK", "Inspection conforme");
+      }
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = "#0a0e14";
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(0, BELT_Y - 20, W, BELT_H + 40);
+
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 2;
+      for (let x = 0; x < W; x += 30) {
+        ctx.beginPath();
+        ctx.moveTo(x, BELT_Y + BELT_H / 2);
+        ctx.lineTo(x + 15, BELT_Y + BELT_H / 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "rgba(59,130,246,0.12)";
+      ctx.fillRect(INSPECT_X, BELT_Y - 30, INSPECT_W, BELT_H + 60);
+      ctx.strokeStyle = "#3b82f6";
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(INSPECT_X, BELT_Y - 30, INSPECT_W, BELT_H + 60);
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#3b82f6";
+      ctx.font = "11px sans-serif";
+      ctx.fillText("ZONE INSPECTION", INSPECT_X + 4, BELT_Y - 36);
+
+      ctx.fillStyle = "rgba(239,68,68,0.15)";
+      ctx.fillRect(REJECT_X, BELT_Y - 40, 60, BELT_H + 80);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillText("REJET", REJECT_X + 14, BELT_Y - 44);
+    }
+
+    function drawBiscuit(b) {
+      const baseColor = "#d4a574";
+      ctx.save();
+      ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+
+      if (b.rejected && b.rejectAnim > 0) {
+        ctx.rotate(b.rejectAnim * 0.08);
+        ctx.globalAlpha = 1 - b.rejectAnim * 0.02;
+      }
+
+      ctx.fillStyle = baseColor;
+      ctx.beginPath();
+      ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 6);
+      ctx.fill();
+
+      ctx.strokeStyle = "#a16207";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      if (b.defect) {
+        ctx.fillStyle = b.defect.color;
+        if (b.defect.id === "crack") {
+          ctx.beginPath();
+          ctx.moveTo(-8, -6);
+          ctx.lineTo(4, 2);
+          ctx.lineTo(12, 8);
+          ctx.strokeStyle = b.defect.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else if (b.defect.id === "burn") {
+          ctx.fillRect(-10, -8, 14, 10);
+        } else if (b.defect.id === "shape") {
+          ctx.beginPath();
+          ctx.ellipse(6, 0, 8, 12, 0.3, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (b.defect.id === "packaging") {
+          ctx.strokeStyle = b.defect.color;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(-10, -8);
+          ctx.lineTo(10, 8);
+          ctx.moveTo(10, -8);
+          ctx.lineTo(-10, 8);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (b.inspected) {
+        const color = b.rejected ? "#ef4444" : "#22c55e";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-b.w / 2 - 2, -b.h / 2 - 2, b.w + 4, b.h + 4);
+      }
+
+      ctx.restore();
+    }
+
+    function update(dt) {
+      if (!running) return;
+
+      spawnAccumulator += dt * spawnRatePerSec();
+      while (spawnAccumulator >= 1) {
+        biscuits.push(createBiscuit());
+        spawnAccumulator -= 1;
+      }
+
+      const speed = beltSpeedPx() * dt;
+      biscuits = biscuits.filter(b => {
+        if (b.rejected) {
+          b.rejectAnim++;
+          b.y += speed * 1.5;
+          b.x += speed * 0.3;
+          return b.rejectAnim < 50;
+        }
+
+        b.x += speed;
+        inspectBiscuit(b);
+
+        if (b.rejected && b.x >= REJECT_X) {
+          return true;
+        }
+
+        return b.x < W + 60;
+      });
+    }
+
+    function render() {
+      drawBackground();
+      biscuits.forEach(drawBiscuit);
+    }
+
+    function loop(timestamp) {
+      const dt = Math.min((timestamp - lastFrame) / 1000, 0.1);
+      lastFrame = timestamp;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function setRunning(state) {
+      running = state;
+      ui.statusPill.className = `status-pill ${state ? "running" : "stopped"}`;
+      ui.statusText.textContent = state ? "EN MARCHE" : "ARRÊTÉ";
+      updateKPIs();
+    }
+
+    function reset() {
+      biscuits = [];
+      spawnAccumulator = 0;
+      stats.total = 0;
+      stats.ok = 0;
+      stats.rejected = 0;
+      stats.defectsPresent = 0;
+      stats.truePos = 0;
+      stats.falsePos = 0;
+      stats.latencies = [];
+      stats.history = [];
+      targetHist = [];
+      ui.log.innerHTML = "";
+      updateKPIs();
+      render();
+      addLog("ok", "Session réinitialisée");
+    }
+
+    function exportCSV() {
+      if (stats.history.length === 0) {
+        addLog("defect", "Export impossible — aucune donnée");
+        return;
+      }
+
+      const headers = ["id", "timestamp", "defectType", "visionScore", "threshold", "decision", "reason"];
+      const lines = [headers.join(",")];
+      stats.history.forEach(row => {
+        lines.push(headers.map(h => `"${String(row[h]).replace(/"/g, '""')}"`).join(","));
+      });
+
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `biscuit-vision-poc-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      addLog("ok", `Export CSV — ${stats.history.length} lignes`);
+    }
+
+    ui.speed.addEventListener("input", () => {
+      ui.speedVal.textContent = ui.speed.value;
+      updateKPIs();
+    });
+    ui.defectRate.addEventListener("input", () => {
+      ui.defectVal.textContent = ui.defectRate.value;
+    });
+    ui.confidence.addEventListener("input", () => {
+      ui.confVal.textContent = ui.confidence.value;
+    });
+
+    document.getElementById("btnStart").addEventListener("click", () => setRunning(true));
+    document.getElementById("btnStop").addEventListener("click", () => setRunning(false));
+    document.getElementById("btnReset").addEventListener("click", reset);
+    document.getElementById("btnExport").addEventListener("click", exportCSV);
+
+    lastFrame = performance.now();
+    requestAnimationFrame(loop);
+    render();
+    updateEdgeStatus();
+    pollModelStatus();
+    pollArmHealth();
+    setInterval(pollArmHealth, 3000);
+    setInterval(pollModelStatus, 10000);
+    addLog("ok", "POC prêt — cliquez Démarrer pour lancer la simulation");
+    addLog("ok", "Pipeline edge : lancez reject_arm_mock.py pour activer le bras");
+  </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# Python venv & caches (lourd : ~391 Mo)
+.venv/
+__pycache__/
+*.pyc
+
+# Logs / artefacts d'exécution locaux
+*.log
