@@ -601,7 +601,12 @@
       const entry = document.createElement("div");
       entry.className = `log-entry ${type}`;
       const ts = new Date().toLocaleTimeString("fr-FR");
-      entry.innerHTML = `<span class="ts">${ts}</span><span>${message}</span>`;
+      const tsEl = document.createElement("span");
+      tsEl.className = "ts";
+      tsEl.textContent = ts;
+      const msgEl = document.createElement("span");
+      msgEl.textContent = message;
+      entry.append(tsEl, msgEl);
       ui.log.prepend(entry);
       while (ui.log.children.length > 80) {
         ui.log.removeChild(ui.log.lastChild);
@@ -773,9 +778,17 @@ Budget latence : <span class="${lat > 200 ? "warn" : "ok"}">&lt; 200 ms</span>`;
       if (targetHist.length > 8) targetHist.shift();
       const tb = document.getElementById('miniHistBody');
       if (!tb) return;
-      tb.innerHTML = targetHist.map(h =>
-        `<tr><td>${h.t}</td><td>${h.d}</td><td>${h.f}</td><td>${h.a}</td><td>${h.p}</td><td>${h.r}</td></tr>`
-      ).join('');
+      const frag = document.createDocumentFragment();
+      targetHist.forEach(h => {
+        const tr = document.createElement('tr');
+        [h.t, h.d, h.f, h.a, h.p, h.r].forEach(v => {
+          const td = document.createElement('td');
+          td.textContent = String(v);
+          tr.appendChild(td);
+        });
+        frag.appendChild(tr);
+      });
+      tb.replaceChildren(frag);
     }
 
     function updateTargetKPIs() {
@@ -989,7 +1002,7 @@ Budget latence : <span class="${lat > 200 ? "warn" : "ok"}">&lt; 200 ms</span>`;
       stats.latencies = [];
       stats.history = [];
       targetHist = [];
-      ui.log.innerHTML = "";
+      ui.log.replaceChildren();
       updateKPIs();
       render();
       addLog("ok", "Session réinitialisée");

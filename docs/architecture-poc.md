@@ -41,7 +41,7 @@
 
 | Étape | Composant | Fichier / outil | Notes |
 |-------|-----------|------------------|-------|
-| 0a. Schéma classes | 6 classes alignées POC | `dataset/data.yaml` + `config/defects.yaml` | burn, crack, shape, size, color, packaging |
+| 0a. Schéma classes | 2 classes modèle fourni | `dataset/data.yaml` + `config/defects.yaml` | `Normal cracker`, `cracked` ; cible usine extensible à 6 familles |
 | 0b. Dataset public | Roboflow Universe | URL en commentaire `data.yaml` | Clé API Roboflow |
 | 0c. Entraînement | YOLOv8n ~50 epochs | `notebooks/train_yolo_colab.ipynb` | GPU T4 Colab gratuit |
 | 0d. Export | ONNX CPU | cellule export Colab | `models/best.onnx` |
@@ -87,10 +87,11 @@ config/defects.yaml
     ├── classes[]          → mapping YOLO class_id → libellé défaut
     ├── confidence_min     → seuil par classe
     ├── camera.source      → URL téléphone IP par défaut
-    └── pipeline.reject_arm_url → http://127.0.0.1:8765/reject
+    ├── pipeline.reject_arm_url → http://127.0.0.1:8765/reject
+    └── pipeline.reject_timeout_ms → timeout bras avant fallback/log d'échec
 
 dataset/data.yaml
-    ├── nc: 6, names[]       → classes alignées defects.yaml (incl. packaging)
+    ├── nc: 2, names[]       → classes réelles du modèle fourni
     └── roboflow_universe:  → URL dataset public
 
 notebooks/train_yolo_colab.ipynb
@@ -152,16 +153,16 @@ Dashboard HTML ouvert + mock bras actif → le panneau « Bras de rejet » passe
 
 ## Classes de défauts
 
-Définies dans `config/defects.yaml`, alignées sur la simulation :
+Définies dans `config/defects.yaml`, alignées sur le modèle ONNX fourni :
 
 | ID | Libellé | Seuil min |
 |----|---------|-----------|
-| burn | Brûlure | 0.72 |
-| crack | Fissure | 0.70 |
-| shape | Forme irrégulière | 0.68 |
-| size | Hors calibre | 0.75 |
-| color | Coloration | 0.65 |
-| packaging | Anomalie emballage | 0.70 |
+| normal | Conforme | 0.50 |
+| cracked | Fissuré | 0.50 |
+
+La simulation HTML conserve 6 familles visuelles pour la démonstration. Pour une
+recette usine, ré-entraîner le modèle puis étendre `dataset/data.yaml` et
+`config/defects.yaml` avec les classes validées.
 
 ## Intégration BI (cible)
 

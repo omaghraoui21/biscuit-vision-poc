@@ -25,6 +25,7 @@ pipeline:
   default_threshold: 0.72
   max_latency_ms: 200
   reject_arm_url: "http://127.0.0.1:8765/reject"
+  reject_timeout_ms: 150
   events_csv: "data/events.csv"
 
 camera:

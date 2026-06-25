@@ -1,1 +1,2 @@
 {"ts": "2026-06-24T20:26:52Z", "event": "reject", "biscuit_id": "B_TEST", "defect": "packaging", "confidence": 0.91, "actuator_latency_ms": 12.07, "reject_count": 1, "payload": {"biscuit_id": "B_TEST", "defect": "packaging", "confidence": 0.91}}
+{"ts": "2026-06-25T21:42:19Z", "event": "reject", "biscuit_id": null, "defect": "unknown", "confidence": 0.0, "actuator_latency_ms": 12.1, "reject_count": 1, "payload": {"class": "cracked", "conf": 0.91}}

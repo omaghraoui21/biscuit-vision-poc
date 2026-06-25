@@ -9,12 +9,36 @@ Usage : .venv/bin/python scripts/make_demo_video.py --source assets/video/cracke
 ponytail : réutilise config/defects.yaml + best.onnx ; NMS via cv2.dnn (déjà présent).
 """
 from __future__ import annotations
-import argparse, time, sys
+import argparse
+import sys
+import time
 from pathlib import Path
-import numpy as np
-import cv2
-import onnxruntime as ort
-import yaml
+
+MISSING_DEPS = []
+
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore
+    MISSING_DEPS.append("numpy")
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None  # type: ignore
+    MISSING_DEPS.append("opencv-python")
+
+try:
+    import onnxruntime as ort
+except ImportError:
+    ort = None  # type: ignore
+    MISSING_DEPS.append("onnxruntime")
+
+try:
+    import yaml
+except ImportError:
+    yaml = None  # type: ignore
+    MISSING_DEPS.append("pyyaml")
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "defects.yaml"
@@ -22,16 +46,20 @@ ONNX = ROOT / "models" / "best.onnx"
 
 
 def load_classes():
-    d = yaml.safe_load(open(CONFIG, encoding="utf-8"))
+    with CONFIG.open(encoding="utf-8") as fh:
+        d = yaml.safe_load(fh) or {}
     cmap = {}
-    for c in d["classes"]:
+    for c in d.get("classes", []):
         cmap[int(c["yolo_class"])] = c
+    if not cmap:
+        raise ValueError("config/defects.yaml: classes vide")
     thr = float(d.get("pipeline", {}).get("default_threshold", 0.5))
     return cmap, thr
 
 
 def infer(sess, iname, frame, size=640):
     """Retourne (boxes[x,y,w,h px frame], confs, classes, infer_ms). Décodage YOLOv8 vectorisé."""
+    assert cv2 is not None and np is not None
     h, w = frame.shape[:2]
     blob = cv2.resize(frame, (size, size))[:, :, ::-1].transpose(2, 0, 1).astype("float32") / 255.0
     t0 = time.perf_counter()
@@ -59,21 +87,53 @@ def main():
     ap.add_argument("--max-frames", type=int, default=0)
     args = ap.parse_args()
 
+    if MISSING_DEPS:
+        print("Dépendances manquantes: " + ", ".join(MISSING_DEPS), file=sys.stderr)
+        print("Installez-les dans le venv pour générer la vidéo.", file=sys.stderr)
+        return 1
+    assert cv2 is not None and np is not None and ort is not None
+
+    if args.loops < 1:
+        ap.error("--loops doit être >= 1")
+    if not 0.0 <= args.conf <= 1.0:
+        ap.error("--conf doit être entre 0 et 1")
+    if args.max_frames < 0:
+        ap.error("--max-frames doit être >= 0")
+
+    source = Path(args.source)
+    if not source.is_file():
+        print(f"Source vidéo introuvable: {source}", file=sys.stderr)
+        return 1
     if not ONNX.is_file():
         print("best.onnx absent — lance d'abord l'entraînement Colab.", file=sys.stderr); return 1
-    cmap, base_thr = load_classes()
+    try:
+        cmap, base_thr = load_classes()
+    except Exception as exc:
+        print(f"Configuration invalide: {exc}", file=sys.stderr)
+        return 1
     sess = ort.InferenceSession(str(ONNX), providers=["CPUExecutionProvider"])
     iname = sess.get_inputs()[0].name
 
-    cap = cv2.VideoCapture(args.source)
+    cap = cv2.VideoCapture(str(source))
+    if not cap.isOpened():
+        print(f"Impossible d'ouvrir la source vidéo: {source}", file=sys.stderr)
+        return 1
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     cap.release()
-    writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
+    if W <= 0 or H <= 0:
+        print(f"Dimensions vidéo invalides: {W}x{H}", file=sys.stderr)
+        return 1
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
+    if not writer.isOpened():
+        print(f"Impossible d'ouvrir la sortie vidéo: {out}", file=sys.stderr)
+        return 1
 
     tot = passed = rejected = 0; lat_sum = 0.0
     for _ in range(args.loops):
-        cap = cv2.VideoCapture(args.source)
+        cap = cv2.VideoCapture(str(source))
         while True:
             ok, frame = cap.read()
             if not ok: break
@@ -112,7 +172,7 @@ def main():
         if args.max_frames and tot >= args.max_frames: break
 
     writer.release()
-    print(f"OK -> {args.out} | frames={tot} pass={passed} rejet={rejected} lat_moy={lat_sum/max(tot,1):.0f}ms")
+    print(f"OK -> {out} | frames={tot} pass={passed} rejet={rejected} lat_moy={lat_sum/max(tot,1):.0f}ms")
     return 0
 
 

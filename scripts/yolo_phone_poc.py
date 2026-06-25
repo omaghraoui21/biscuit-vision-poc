@@ -15,8 +15,10 @@ import argparse
 import csv
 import json
 import sys
+import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -68,6 +70,10 @@ def log(msg: str) -> None:
     print(f"[yolo-phone] {msg}", flush=True)
 
 
+class ConfigError(ValueError):
+    pass
+
+
 def warn_missing_deps() -> list[str]:
     missing = []
     if not CV2_AVAILABLE:
@@ -96,6 +102,7 @@ def load_config(path: Path) -> dict[str, Any]:
             "default_threshold": 0.72,
             "max_latency_ms": 200,
             "reject_arm_url": "http://127.0.0.1:8765/reject",
+            "reject_timeout_ms": 150,
             "events_csv": str(DEFAULT_CSV),
         },
         "camera": {
@@ -103,6 +110,53 @@ def load_config(path: Path) -> dict[str, Any]:
             "fps_target": 30,
         },
     }
+
+
+def _float_range(value: Any, name: str, min_value: float, max_value: float) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        raise ConfigError(f"{name} doit être numérique") from None
+    if not min_value <= num <= max_value:
+        raise ConfigError(f"{name} doit être entre {min_value:g} et {max_value:g}")
+    return num
+
+
+def validate_config(config: dict[str, Any]) -> None:
+    classes = config.get("classes")
+    if not isinstance(classes, list) or not classes:
+        raise ConfigError("classes doit être une liste non vide")
+
+    seen: set[int] = set()
+    for i, cls in enumerate(classes):
+        if not isinstance(cls, dict):
+            raise ConfigError(f"classes[{i}] doit être un objet")
+        for key in ("id", "label", "yolo_class"):
+            if key not in cls:
+                raise ConfigError(f"classes[{i}].{key} manquant")
+        try:
+            yolo_class = int(cls["yolo_class"])
+        except (TypeError, ValueError):
+            raise ConfigError(f"classes[{i}].yolo_class doit être entier") from None
+        if yolo_class in seen:
+            raise ConfigError(f"yolo_class dupliqué: {yolo_class}")
+        seen.add(yolo_class)
+        _float_range(cls.get("confidence_min", config.get("pipeline", {}).get("default_threshold", 0.72)),
+                     f"classes[{i}].confidence_min", 0.0, 1.0)
+        if "reject" in cls and not isinstance(cls["reject"], bool):
+            raise ConfigError(f"classes[{i}].reject doit être booléen")
+
+    pipeline = config.get("pipeline", {})
+    if not isinstance(pipeline, dict):
+        raise ConfigError("pipeline doit être un objet")
+    _float_range(pipeline.get("default_threshold", 0.72), "pipeline.default_threshold", 0.0, 1.0)
+    _float_range(pipeline.get("max_latency_ms", 200), "pipeline.max_latency_ms", 1.0, 60000.0)
+    _float_range(pipeline.get("reject_timeout_ms", 150), "pipeline.reject_timeout_ms", 1.0, 60000.0)
+
+    reject_url = str(pipeline.get("reject_arm_url", "http://127.0.0.1:8765/reject"))
+    parsed = urllib.parse.urlparse(reject_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ConfigError("pipeline.reject_arm_url doit être une URL HTTP(S)")
 
 
 def class_map(config: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -127,29 +181,24 @@ def is_url_source(source: str | int) -> bool:
 
 CANONICAL_CSV_HEADERS = [
     "timestamp", "frame_id", "biscuit_id", "defect_id", "defect_label",
-    "class_id", "confidence", "decision", "latency_ms", "source", "dry_run",
+    "class_id", "confidence", "decision", "latency_ms",
+    "arm_ok", "arm_latency_ms", "arm_message",
+    "source", "dry_run",
 ]
 
 
 def _upgrade_legacy_csv_header(path: Path) -> None:
-    """Ajoute class_id après defect_label si l'en-tête existant ne l'a pas."""
+    """Migre les anciens CSV vers le schéma canonique sans perdre les lignes."""
     with path.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.reader(fh))
-    if not rows or "class_id" in rows[0]:
+        reader = csv.DictReader(fh)
+        rows = list(reader)
+        fieldnames = reader.fieldnames or []
+    if not fieldnames or fieldnames == CANONICAL_CSV_HEADERS:
         return
-    header = rows[0]
-    try:
-        insert_at = header.index("defect_label") + 1
-    except ValueError:
-        insert_at = len(header)
-    new_header = header[:insert_at] + ["class_id"] + header[insert_at:]
-    upgraded: list[list[str]] = [new_header]
-    for row in rows[1:]:
-        if not row:
-            continue
-        upgraded.append(row[:insert_at] + [""] + row[insert_at:])
     with path.open("w", newline="", encoding="utf-8") as fh:
-        csv.writer(fh).writerows(upgraded)
+        writer = csv.DictWriter(fh, fieldnames=CANONICAL_CSV_HEADERS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def append_event_csv(path: Path, row: dict[str, Any]) -> None:
@@ -164,7 +213,7 @@ def append_event_csv(path: Path, row: dict[str, Any]) -> None:
         writer.writerow(row)
 
 
-def call_reject_arm(url: str, payload: dict[str, Any], dry_run: bool) -> tuple[bool, float, str]:
+def call_reject_arm(url: str, payload: dict[str, Any], dry_run: bool, timeout_s: float = 0.15) -> tuple[bool, float, str]:
     if dry_run:
         return True, 0.0, "dry-run (pas d'appel HTTP)"
 
@@ -175,13 +224,14 @@ def call_reject_arm(url: str, payload: dict[str, Any], dry_run: bool) -> tuple[b
     )
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=0.15) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             resp.read()
         ms = (time.perf_counter() - t0) * 1000
         return True, ms, f"HTTP {resp.status}"
-    except urllib.error.URLError as exc:
+    except (TimeoutError, OSError, urllib.error.URLError) as exc:
         ms = (time.perf_counter() - t0) * 1000
-        return False, ms, str(exc.reason)
+        reason = getattr(exc, "reason", exc)
+        return False, ms, str(reason)
 
 
 def decide(detections: list[dict[str, Any]], cmap: dict[int, dict[str, Any]], default_thr: float) -> dict[str, Any] | None:
@@ -303,6 +353,38 @@ def describe_source(source: str | int) -> str:
     return str(source)
 
 
+def self_test() -> None:
+    sample = {
+        "classes": [
+            {"id": "normal", "label": "Conforme", "yolo_class": 0, "reject": False, "confidence_min": 0.50},
+            {"id": "cracked", "label": "Fissuré", "yolo_class": 1, "reject": True, "confidence_min": 0.50},
+        ],
+        "pipeline": {
+            "default_threshold": 0.72,
+            "max_latency_ms": 200,
+            "reject_arm_url": "http://127.0.0.1:8765/reject",
+            "reject_timeout_ms": 150,
+        },
+    }
+    validate_config(sample)
+    assert decide([{"class_id": 1, "confidence": 0.8}], class_map(sample), 0.72)["defect_id"] == "cracked"
+    assert decide([{"class_id": 0, "confidence": 0.99}], class_map(sample), 0.72) is None
+    with tempfile.TemporaryDirectory() as td:
+        csv_path = Path(td) / "events.csv"
+        csv_path.write_text("timestamp,frame_id,biscuit_id,decision\nx,1,B1,OK\n", encoding="utf-8")
+        append_event_csv(csv_path, {"timestamp": "x", "frame_id": 2, "biscuit_id": "B2", "decision": "OK"})
+        header = csv_path.read_text(encoding="utf-8").splitlines()[0].split(",")
+        assert header == CANONICAL_CSV_HEADERS
+    bad = {"classes": [{"id": "x", "label": "X", "yolo_class": 0}, {"id": "y", "label": "Y", "yolo_class": 0}]}
+    try:
+        validate_config(bad)
+    except ConfigError:
+        pass
+    else:
+        raise AssertionError("duplicate yolo_class accepted")
+    print("[yolo-phone] self-test OK")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Pipeline caméra téléphone/YOLO → décision → CSV → bras mock",
@@ -317,7 +399,15 @@ def main() -> int:
     parser.add_argument("--model", type=str, default="yolov8n.pt",
                         help="Poids ultralytics ou .onnx ; auto-détecte models/best.onnx si présent")
     parser.add_argument("--no-camera", action="store_true", help="Pas de capture, simulation pure")
+    parser.add_argument("--events-csv", type=Path, default=None,
+                        help="Chemin CSV de sortie (par défaut: config pipeline.events_csv)")
+    parser.add_argument("--self-test", action="store_true", help="Exécute les checks stdlib puis quitte")
     args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return 0
+    if args.frames < 0:
+        parser.error("--frames doit être >= 0")
 
     missing = warn_missing_deps()
     if missing:
@@ -328,13 +418,20 @@ def main() -> int:
             log("Relancez avec --dry-run pour tester sans installation.")
             log("  python3 scripts/yolo_phone_poc.py --dry-run --frames 10")
 
-    config = load_config(args.config.resolve())
+    try:
+        config = load_config(args.config.resolve())
+        validate_config(config)
+    except Exception as exc:
+        log(f"Configuration invalide : {exc}")
+        return 2
+
     pipeline = config.get("pipeline", {})
     camera_cfg = config.get("camera", {})
     cmap = class_map(config)
     default_thr = float(pipeline.get("default_threshold", 0.72))
     reject_url = str(pipeline.get("reject_arm_url", "http://127.0.0.1:8765/reject"))
-    csv_path = Path(pipeline.get("events_csv", str(DEFAULT_CSV)))
+    reject_timeout_s = float(pipeline.get("reject_timeout_ms", 150)) / 1000.0
+    csv_path = args.events_csv or Path(pipeline.get("events_csv", str(DEFAULT_CSV)))
     if not csv_path.is_absolute():
         csv_path = ROOT / csv_path
 
@@ -405,6 +502,9 @@ def main() -> int:
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
 
             biscuit_id = f"B{frame_id:06d}"
+            arm_ok: bool | str = ""
+            arm_ms: float | str = ""
+            arm_msg = ""
             if decision_meta:
                 decision = "REJET"
                 payload = {
@@ -414,11 +514,14 @@ def main() -> int:
                     "confidence": decision_meta["confidence"],
                     "latency_ms": latency_ms,
                 }
-                ok_arm, arm_ms, arm_msg = call_reject_arm(reject_url, payload, args.dry_run)
+                ok_arm, arm_ms, arm_msg = call_reject_arm(reject_url, payload, args.dry_run, reject_timeout_s)
+                arm_ok = ok_arm
                 log(
                     f"#{frame_id} REJET {decision_meta['defect_label']} "
                     f"conf={decision_meta['confidence']:.2f} lat={latency_ms}ms arm={arm_msg}"
                 )
+                if not ok_arm:
+                    log(f"  ⚠ bras rejet non confirmé ({round(arm_ms, 2)}ms)")
             else:
                 decision = "OK"
                 # ponytail: montrer la détection top même sur PASS (démo : le modèle "voit" le biscuit conforme)
@@ -440,6 +543,9 @@ def main() -> int:
                 "confidence": decision_meta["confidence"] if decision_meta else "",
                 "decision": decision,
                 "latency_ms": latency_ms,
+                "arm_ok": arm_ok,
+                "arm_latency_ms": round(arm_ms, 2) if isinstance(arm_ms, float) else arm_ms,
+                "arm_message": arm_msg,
                 "source": inference_mode,
                 "dry_run": args.dry_run,
             })

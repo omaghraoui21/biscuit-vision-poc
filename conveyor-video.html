@@ -17,11 +17,11 @@
   #wrap {
     position: fixed; inset: 0; overflow: hidden; background: #000;
   }
-  #wrap iframe {
+  #wrap video {
     position: absolute; top: 50%; left: 50%;
     width: 100vw; height: 56.25vw;
     min-height: 100vh; min-width: 177.78vh;
-    border: 0; transform: translate(-50%, -50%);
+    border: 0; transform: translate(-50%, -50%); object-fit: cover;
   }
   #menu {
     position: fixed; top: 14px; left: 14px; z-index: 10;
@@ -40,7 +40,7 @@
 </head>
 <body>
 <div id="wrap">
-  <iframe id="player" allow="autoplay; fullscreen" allowfullscreen></iframe>
+  <video id="player" autoplay muted loop playsinline></video>
 </div>
 <nav id="menu">
   <div>📹 <b>Convoyeur vidéo</b></div>
@@ -48,28 +48,24 @@
   <ul id="list"></ul>
 </nav>
 <script>
-const DEFAULT_ID = "uuN9yh_jKj4";
+const DEFAULT_ID = "crackers";
 const VIDEOS = [
-  { id: "uuN9yh_jKj4", label: "Crackers transport" },
-  { id: "E1pEUEtj6Ps", label: "Biscuits tapis" },
-  { id: "Vyu4HL4OVG0", label: "Chunker belt" },
-  { id: "Xix8Vut1eB0", label: "Ligne INO" },
-  { id: "jZHBwdobhJs", label: "Biscuit Factory" }
+  { id: "crackers", label: "Crackers transport", src: "assets/video/crackers.mp4" },
+  { id: "poc", label: "POC biscuit", src: "assets/video/demo_POC_biscuit.mp4" },
+  { id: "annotee", label: "Démo annotée", src: "assets/video/demo_annotee.mp4" }
 ];
 const qs = new URLSearchParams(location.search);
 let currentId = qs.get("v") || DEFAULT_ID;
 
-function embedUrl(id) {
-  const p = "autoplay=1&mute=1&loop=1&playlist=" + id +
-    "&controls=0&modestbranding=1&rel=0&playsinline=1";
-  return "https://www.youtube.com/embed/" + id + "?" + p;
-}
-
 function setVideo(id) {
-  currentId = id;
-  document.getElementById("player").src = embedUrl(id);
+  const item = VIDEOS.find(v => v.id === id) || VIDEOS[0];
+  currentId = item.id;
+  const player = document.getElementById("player");
+  player.src = item.src;
+  player.load();
+  player.play().catch(() => {});
   document.querySelectorAll("#list a").forEach(function (a) {
-    a.classList.toggle("active", a.dataset.id === id);
+    a.classList.toggle("active", a.dataset.id === item.id);
   });
 }
 

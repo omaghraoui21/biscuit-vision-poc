@@ -51,6 +51,7 @@ python3 scripts/reject_arm_mock.py
 
 # Terminal 2 — dry-run (aucune dépendance requise)
 python3 scripts/yolo_phone_poc.py --dry-run --frames 10
+python3 scripts/yolo_phone_poc.py --dry-run --frames 10 --events-csv /tmp/biscuit-events.csv
 
 # Terminal 2 — caméra téléphone IP
 python3 scripts/yolo_phone_poc.py --source http://192.168.1.42:8080/video --frames 100
@@ -63,7 +64,7 @@ Si `cv2`, `onnxruntime` ou `ultralytics` sont absents, le script affiche des mes
 
 ### Entraînement cloud → inférence locale (workflow)
 
-1. **Dataset** — `dataset/data.yaml` (6 classes alignées sur `config/defects.yaml`, incl. `packaging` / anomalie emballage) ; URL Roboflow Universe en commentaire.
+1. **Dataset** — `dataset/data.yaml` (modèle fourni : 2 classes `Normal cracker` / `cracked` alignées sur `config/defects.yaml`) ; URL Roboflow Universe en commentaire.
 2. **Colab** — ouvrir `notebooks/train_yolo_colab.ipynb` sur [Google Colab](https://colab.research.google.com/) (GPU T4 gratuit).
 3. **Roboflow** — renseigner la clé API, télécharger le dataset biscuit/cookie public, entraîner YOLOv8n ~50 epochs.
 4. **Export ONNX** — cellule d'export + téléchargement de `best.onnx`.
@@ -73,6 +74,9 @@ Si `cv2`, `onnxruntime` ou `ultralytics` sont absents, le script affiche des mes
 ```bash
 # Vérifier le modèle cloud
 python3 scripts/fetch_model.py
+
+# Vérifier le POC sans dépendances lourdes
+python3 scripts/check_poc.py
 
 # Inférence CPU (auto-détecte models/best.onnx si présent)
 pip install opencv-python onnxruntime   # optionnel, recommandé
@@ -86,7 +90,7 @@ python3 scripts/yolo_phone_poc.py --dry-run --frames 10   # toujours sans deps
 3. Observer la zone d'inspection et le bac de rejet.
 4. Consulter le panneau **Pipeline edge** : statut caméra téléphone, YOLO, bras, latence.
 5. Lire les **KPIs temps réel** (total, conformes, rejetés, taux rejet, débit, rendement) et le panneau **KPIs vs Cibles** (voir ci-dessous).
-6. **Export CSV** : bouton en barre de contrôle — historique complet des inspections simulées.
+6. **Export CSV** : bouton en barre de contrôle — historique complet des inspections simulées. Le pipeline edge trace aussi la confirmation bras (`arm_ok`, latence, message).
 
 ### KPIs dashboard — lecture vs cibles
 
@@ -110,7 +114,7 @@ Chaque valeur est colorée **vert** si la cible est atteinte, **rouge** sinon. U
 | Critère | Objectif | Validation |
 |---------|----------|------------|
 | Simulation temps réel | Convoyeur animé, biscuits générés en continu | Lancer la ligne, observer le flux |
-| Défauts variés | 6 types (brûlure, fissure, forme, calibre, coloration, anomalie emballage) | Défauts visibles sur les pièces rejetées |
+| Défauts variés | Simulation HTML : 6 familles ; modèle ONNX fourni : conforme / fissuré | Défauts visibles sur les pièces rejetées |
 | Décision vision | Score de confiance vs seuil configurable | Ajuster le seuil, mesurer l'impact sur les rejets |
 | Rejet automatique | Pièces non conformes écartées vers zone rejet | Vérifier animation et compteur « Rejetés » |
 | KPIs | Total, conformes, rejetés, taux rejet, débit, rendement | Valeurs mises à jour en direct |
@@ -128,7 +132,7 @@ biscuit-vision-poc/
 ├── index.html                  # Démo HTML + statuts pipeline edge
 ├── server.js                   # Serveur HTTP statique
 ├── config/defects.yaml         # Classes défauts + seuils
-├── dataset/data.yaml           # Schéma YOLO (6 classes, incl. packaging) + URL Roboflow
+├── dataset/data.yaml           # Schéma YOLO réel (2 classes) + URL Roboflow
 ├── models/best.onnx            # Modèle cloud (après Colab, optionnel)
 ├── notebooks/
 │   └── train_yolo_colab.ipynb  # Entraînement Colab T4 → ONNX
@@ -146,7 +150,7 @@ Voir [docs/architecture-poc.md](docs/architecture-poc.md) pour le câblage logiq
 
 - Simulation HTML : scores pseudo-aléatoires (démonstration algorithmique).
 - Sans `models/best.onnx`, YOLO utilise un modèle générique ou la simulation.
-- Le dataset Roboflow public peut avoir des classes différentes — remapper vers burn/crack/shape/size/color/packaging si besoin.
+- Le modèle ONNX fourni distingue 2 classes ; ré-entraîner/remapper pour revenir à 6 familles usine (burn/crack/shape/size/color/packaging).
 - Latence réseau caméra téléphone variable selon Wi-Fi.
 - Pas de connexion PLC/MES réelle.
 

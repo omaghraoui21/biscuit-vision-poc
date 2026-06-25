@@ -97,7 +97,7 @@ function makeContent() {
 // ---- Items recyclés (flux continu) ----
 let items = [];
 function buildItems() {
-  lane.innerHTML = ""; items = [];
+  lane.replaceChildren(); items = [];
   const W = window.innerWidth;
   const n = Math.ceil(W / GAP) + 2;
   for (let i=0;i<n;i++){
